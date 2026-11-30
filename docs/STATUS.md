@@ -477,3 +477,51 @@ and the committed archive PNGs are readable on raw.githubusercontent.com. That
 only goes away if the repository itself is made private (Settings ->
 General -> Danger zone -> Change visibility). The deploy key and the
 Actions workflow keep working on a private repository.
+
+## 2026-11-30 01:20Z - the deploy step was failing the job (a race, not a build)
+
+The owner was getting "All jobs have failed" emails from
+`update-forecast-charts` (the runs of 09:59Z, 18:48Z, 22:16Z and 01:02Z
+on the 29th). Every one of them failed in the same place and the same
+way: the **Deploy to GitHub Pages** step.
+
+    Error: No artifacts named "github-pages" were found for this
+    workflow run.
+
+**IT IS A RACE, NOT A BROKEN BUILD.** The artifact upload succeeds -
+"Artifact github-pages has been successfully uploaded!" - and the deploy
+step then lists the run's artifacts **once**, a fraction of a second
+later, and gives up when the list is still empty. The artifact is
+really there: the API lists ID 15339000504 for the failed run
+46330339840 a minute later. The successful runs see it 0.35 s after the
+upload; the failed ones look 0.23-0.48 s after it. It is a coin toss,
+and the failures lose it.
+
+**THE FIX** (commit `a312d56`, `b4dbafc`):
+
+- the workflow **waits for the artifact to become visible** - it polls
+  the API (`gh api .../actions/runs/$RUN_ID/artifacts`) until the
+  artifact named `github-pages` is there, and says how long it took.
+  The permission that lets it ask is `actions: read`.
+- the deploy is run **again** if it still cannot see the artifact. The
+  retry does not re-upload; it deploys the artifact that is already
+  there.
+- a deploy that still fails raises the alarm **only when the charts are
+  published** (`PUBLISH_SITE=true`). When the public URL serves the
+  notice, the previous notice is still up, so nothing is stale and the
+  job stays green.
+
+**THE ONLINE HEALTH CHECK WAS SHOUTING AT A WORKING TAKEDOWN.** The
+charts were taken down on purpose (31 October 2026), so the public URL
+serves the notice and there is no `latest.json` behind it: the check
+said "deployed site unreachable", which reads like a broken site and is
+not. `scripts/check_site.py --online` now recognises the notice and says
+so, and the workflow only runs the online check when the charts are
+published.
+
+**WHAT WAS NOT WRONG:** the sync step's "gefs_members: FAILED rc=1" is a
+transient fetch failure that the pipeline itself retries a few minutes
+later ("gefs_members: fetched") - it is inside a `continue-on-error`
+step and it does not fail the job. The "figure MISSING" warnings are the
+1-day views the store has not rendered yet; they are warnings by
+design.
