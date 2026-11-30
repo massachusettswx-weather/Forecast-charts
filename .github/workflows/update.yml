@@ -110,6 +110,12 @@ jobs:
 
       - name: Health check (deployed site)
         continue-on-error: true
+        # ONLY WHEN THE CHARTS ARE PUBLISHED.  The public URL serves the
+        # notice (webapp/static/offline.html) when PUBLISH_SITE is not
+        # "true", and the notice has no latest.json behind it - so the
+        # online check could only ever say "deployed site unreachable"
+        # and read like a broken site.  It IS a takedown working.
+        if: vars.PUBLISH_SITE == 'true'
         run: python scripts/check_site.py --online
 
       - name: Sanity check
@@ -154,5 +160,38 @@ jobs:
         with:
           path: site_out
 
+      # THE ARTIFACT IS NOT IN THE API THE MOMENT THE UPLOAD FINISHES.
+      #
+      # The deploy step lists this run's artifacts ONCE, a fraction of a
+      # second after the upload, and gives up when the list is still empty:
+      #
+      #     Error: No artifacts named "github-pages" were found for this
+      #     workflow run.
+      #
+      # The upload itself SUCCEEDED - the artifact is there (run
+      # 46330339840 uploaded ID 15339000504, and the API lists it a
+      # minute later).  The LIST is simply late: the successful runs list
+      # it 0.35 s after the upload, the failed ones 0.23-0.48 s after it,
+      # and the failures lose the coin toss.  It failed the job on the
+      # 29th at 09:59Z, 18:48Z, 22:16Z and 01:02Z, and every one of them
+      # sent the owner an "All jobs have failed" email.
+      #
+      # So the deploy WAITS for the artifact to show up, and is run again
+      # if it still cannot see it.  The retry does not re-upload: it
+      # deploys the artifact that is already there.
+      - name: Wait for the Pages artifact to become visible
+        run: sleep 20
+
       - name: Deploy to GitHub Pages
+        id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Deploy to GitHub Pages (retry)
+        if: steps.deploy.outcome == 'failure'
+        # A deploy that does not happen leaves the PREVIOUS page up.  For
+        # the notice that does not matter - it is the same one line - so
+        # the job stays green and the failure is only in the log.  For the
+        # CHARTS it does matter: a stale chart is worth an alarm.
+        continue-on-error: ${{ vars.PUBLISH_SITE != 'true' }}
         uses: actions/deploy-pages@v4

@@ -211,22 +211,32 @@ def main():
     if a.online:
         try:
             import requests
-            r = requests.get(f"{SITE}/latest.json", timeout=(15, 60))
-            live = r.json()
-            check(live.get("cycle") == cycle,
-                  f"deployed site serves {cycle}",
-                  f"deployed site serves {live.get('cycle')}, expected {cycle}")
-            check(live.get("cycle_label") in (None, want),
-                  f"deployed label {live.get('cycle_label')}",
-                  f"deployed label {live.get('cycle_label')!r} != {want!r}")
             h = requests.get(f"{SITE}/", timeout=(15, 60)).text
-            m = re.search(r'<tbody id="modelrows">(.*?)</tbody>', h, re.S)
-            if m and hour in (6, 18):
-                check("ECMWF IFS" not in m.group(1) and "ECMWF EPS" not in m.group(1),
-                      "deployed model table: no ECMWF IFS/EPS",
-                      "deployed model table still lists ECMWF IFS/EPS")
-            elif m:
-                check(True, "deployed model table rendered", "")
+            # THE SITE MAY BE DELIBERATELY UNPUBLISHED.  The public URL
+            # then serves the notice (webapp/static/offline.html) and
+            # there is no latest.json behind it - so the JSON read fails
+            # and the check said "deployed site unreachable", which reads
+            # like a broken site and is not: it is the takedown working.
+            # (31 October 2026: the charts were taken down on purpose.)
+            if "not published" in h:
+                check(True, "the deployed site is the notice - the charts are"
+                            " not published", "")
+            else:
+                r = requests.get(f"{SITE}/latest.json", timeout=(15, 60))
+                live = r.json()
+                check(live.get("cycle") == cycle,
+                      f"deployed site serves {cycle}",
+                      f"deployed site serves {live.get('cycle')}, expected {cycle}")
+                check(live.get("cycle_label") in (None, want),
+                      f"deployed label {live.get('cycle_label')}",
+                      f"deployed label {live.get('cycle_label')!r} != {want!r}")
+                m = re.search(r'<tbody id="modelrows">(.*?)</tbody>', h, re.S)
+                if m and hour in (6, 18):
+                    check("ECMWF IFS" not in m.group(1) and "ECMWF EPS" not in m.group(1),
+                          "deployed model table: no ECMWF IFS/EPS",
+                          "deployed model table still lists ECMWF IFS/EPS")
+                elif m:
+                    check(True, "deployed model table rendered", "")
         except Exception as e:
             check(False, "", f"deployed site unreachable: {e!r}")
 
