@@ -580,3 +580,43 @@ stays critical - that is a genuine alarm. But a half-written `.npz` in
 the cache could not be read, and the check called that a failure, so a
 corrupt cache file would have paged the owner at 3am for something the
 next poll rewrites. It is a warning now.
+
+---
+
+## 30 November 2026, 01:40Z - a correction: the deploy reads a DIFFERENT list
+
+The fix above ("the workflow waits for the artifact to become visible")
+was right about the symptom and wrong about the mechanism, and it is
+worth stating plainly, because the second fix depends on it.
+
+**THE DEPLOY DOES NOT READ THE REST API.** `actions/deploy-pages@v4`
+asks the **actions results service** for the run's artifacts - the
+internal twirp endpoint
+`/twirp/github.actions.results.api.v1.ArtifactService/ListArtifacts` -
+and that service has its own timing. The REST API
+(`GET /repos/{owner}/{repo}/actions/runs/{id}/artifacts`) is a
+*different* service, and it is much quicker: the artifact was in the
+REST list within a second of the upload, every time.
+
+So the wait polled the wrong list. On run 46335460927 the wait said
+"the artifact is visible (after 1 tries)" and the deploy then found an
+empty list - **twice**, 30 s and 90 s apart. The job stayed green only
+because the charts are not published and a failed deploy is tolerated;
+**the site was not deployed by that run** (the live page still carried
+the 01:30:19Z deployment).
+
+**THE FIX THAT WORKS IS ROOM, NOT A POLL.** The deploy is now tried
+three times, with a growing wait between the tries: 30 s after the
+upload, then 60 s later, then 90 s later. The REST poll is kept, but
+only as a diagnostic - it confirms the *upload* landed, which is a
+different question from whether the results service has registered the
+artifact for the deploy.
+
+**A DEPLOY THAT STILL FAILS ALARMS ONLY WHEN THE CHARTS ARE PUBLISHED.**
+When the public URL serves the notice, the previous notice is still up,
+so nothing is stale and the job stays green; when the charts are
+published, a stale chart is worth an alarm, and the last retry is not
+tolerated.
+
+**THE LESSON, IN ONE LINE:** two services, two lists - check which
+service the consumer actually reads before you poll one of them.
