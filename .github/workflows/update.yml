@@ -196,53 +196,87 @@ jobs:
         with:
           path: site_out
 
-      # THE ARTIFACT IS NOT IN THE API THE MOMENT THE UPLOAD FINISHES.
+      # THE DEPLOY READS A DIFFERENT LIST THAN THE REST API.
       #
-      # The deploy step lists this run's artifacts ONCE, a fraction of a
-      # second after the upload, and gives up when the list is still empty:
+      # The upload succeeds - "Artifact github-pages has been successfully
+      # uploaded!" - and the deploy then asks the ACTIONS RESULTS SERVICE
+      # for this run's artifacts.  That service has not registered the
+      # artifact yet, so its list comes back empty:
       #
       #     Error: No artifacts named "github-pages" were found for this
       #     workflow run.
       #
-      # The upload itself SUCCEEDED - the artifact is there (run
-      # 46330339840 uploaded ID 15339000504, and the API lists it a
-      # minute later).  The LIST is simply late: the successful runs list
-      # it 0.35 s after the upload, the failed ones 0.23-0.48 s after it,
-      # and the failures lose the coin toss.  It failed the job on the
-      # 29th at 09:59Z, 18:48Z, 22:16Z and 01:02Z, and every one of them
-      # sent the owner an "All jobs have failed" email.
+      # The artifact IS there.  The REST API lists it (ID 15339000504 for
+      # the failed run 46330339840, and 15339219842 for run 46335460927),
+      # and the REST list was there within a second of the upload - but
+      # the REST API and the results service are TWO DIFFERENT SERVICES
+      # with their own timing.  So a poll of the REST API says NOTHING
+      # about the list the deploy reads.
       #
-      # So the deploy WAITS for the artifact to show up, and is run again
-      # if it still cannot see it.  The retry does not re-upload: it
-      # deploys the artifact that is already there.
+      # THAT WAS THE MISTAKE IN THE FIRST FIX (commits a312d56, b4dbafc):
+      # the wait polled the REST API, the wait said "the artifact is
+      # visible", and the deploy STILL failed - on run 46335460927 both
+      # deploy attempts found an empty list.  The job stayed green only
+      # because the charts are not published and the failure is
+      # tolerated; the site was NOT deployed by that run.
+      #
+      # It failed the job on the 29th at 09:59Z, 18:48Z, 22:16Z and
+      # 01:02Z, and every one of them sent the owner an "All jobs have
+      # failed" email.
+      #
+      # SO THE DEPLOY IS GIVEN ROOM.  It is tried again and again, with a
+      # growing wait between the tries: the first try 30 s after the
+      # upload, the next 60 s later, the next 90 s later.  A deploy that
+      # still fails raises the alarm ONLY when the charts are published:
+      # when the public URL serves the notice, the previous notice is
+      # still up, so nothing is stale and the job stays green.
       - name: Wait for the Pages artifact to become visible
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
         run: |
+          # A DIAGNOSTIC, NOT A GATE: it confirms the UPLOAD landed
+          # (the REST list), which is a different question from whether
+          # the results service has registered it for the deploy.
           for i in $(seq 1 20); do
             n=$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" \
                   --jq '[.artifacts[] | select(.name=="github-pages")] | length' \
                   2>/dev/null || echo 0)
             if [ "${n:-0}" -ge 1 ]; then
-              echo "the artifact is visible (after $i tries)"
-              exit 0
+              echo "the upload is in the REST list (after $i tries)"
+              break
             fi
             sleep 3
           done
-          echo "::warning::the Pages artifact is still not visible after 60 s"
+          echo "waiting 30 s before the first deploy"
+          sleep 30
 
       - name: Deploy to GitHub Pages
         id: deploy
         continue-on-error: true
         uses: actions/deploy-pages@v4
 
-      - name: Deploy to GitHub Pages (retry)
+      - name: Wait before the first retry
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+
+      - name: Deploy to GitHub Pages (retry 1)
+        id: deploy_retry_1
         if: steps.deploy.outcome == 'failure'
         # A deploy that does not happen leaves the PREVIOUS page up.  For
         # the notice that does not matter - it is the same one line - so
         # the job stays green and the failure is only in the log.  For the
         # CHARTS it does matter: a stale chart is worth an alarm.
+        continue-on-error: ${{ vars.PUBLISH_SITE != 'true' }}
+        uses: actions/deploy-pages@v4
+
+      - name: Wait before the second retry
+        if: steps.deploy_retry_1.outcome == 'failure'
+        run: sleep 90
+
+      - name: Deploy to GitHub Pages (retry 2)
+        id: deploy_retry_2
+        if: steps.deploy_retry_1.outcome == 'failure'
         continue-on-error: ${{ vars.PUBLISH_SITE != 'true' }}
         uses: actions/deploy-pages@v4
