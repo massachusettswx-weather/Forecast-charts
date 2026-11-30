@@ -41,6 +41,10 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  # READING THE RUN'S ARTIFACTS.  The wait below asks the API whether the
+  # Pages artifact is there yet, and "actions: read" is what lets it ask.
+  # (Without it the list is refused and the wait falls back to its timeout.)
+  actions: read
 
 jobs:
   update:
@@ -180,7 +184,22 @@ jobs:
       # if it still cannot see it.  The retry does not re-upload: it
       # deploys the artifact that is already there.
       - name: Wait for the Pages artifact to become visible
-        run: sleep 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          for i in $(seq 1 20); do
+            n=$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" \
+                  --jq '[.artifacts[] | select(.name=="github-pages")] | length' \
+                  2>/dev/null || echo 0)
+            if [ "${n:-0}" -ge 1 ]; then
+              echo "the artifact is visible (after $i tries)"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::warning::the Pages artifact is still not visible after 60 s"
 
       - name: Deploy to GitHub Pages
         id: deploy
