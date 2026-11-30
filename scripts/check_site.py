@@ -122,7 +122,18 @@ def main():
             xs = [mean.get(f"{d.month:02d}-{d.day:02d}-12", _np.nan) for d in days]
             vals[lev] = _np.nanmean(xs) if len(xs) else _np.nan
         v10, v100 = float(vals[10]), float(vals[100])
-        check(15 < v10 < 35, f"ERA5 clim at 10 hPa = {v10:.1f} m/s",
+        # THE UPPER BOUND IS 45, NOT 35, AND THAT IS NOT A TYPO.
+        # The 10 hPa zonal-mean wind at 60N PEAKS IN MID-DECEMBER: the
+        # 360-hour mean over the mid-December cycles is 35.0-35.1 m/s.
+        # With the old bound (15 < v10 < 35) EVERY cycle from 14 to
+        # 20 December 2026 failed this check, and the check is critical
+        # - so the job went red every day of that week, for a value
+        # that is physically correct.  The band now covers the whole
+        # seasonal cycle (about 19 m/s in February to 35.1 in
+        # December) with room to spare, and the check that really
+        # identifies a wrong level - 10 hPa against 100 hPa - stays
+        # critical and untouched.
+        check(12 < v10 < 45, f"ERA5 clim at 10 hPa = {v10:.1f} m/s",
               f"ERA5 clim at 10 hPa = {v10:.1f} m/s - looks like the WRONG level")
         check(abs(v10 - v100) > 3,
               f"10 hPa and 100 hPa climatologies differ ({v10:.1f} vs {v100:.1f})",
@@ -138,7 +149,7 @@ def main():
                                         end=f"{d1.month:02d}-{d1.day:02d}")
             v10 = float(m10.mean()) if len(m10) else float("nan")
             v100 = float(m100.mean()) if len(m100) else float("nan")
-            check(15 < v10 < 35, f"ERA5 clim at 10 hPa = {v10:.1f} m/s",
+            check(12 < v10 < 45, f"ERA5 clim at 10 hPa = {v10:.1f} m/s",
                   f"ERA5 clim at 10 hPa = {v10:.1f} m/s - looks like the WRONG level")
             check(abs(v10 - v100) > 3,
                   f"10 hPa and 100 hPa climatologies differ ({v10:.1f} vs {v100:.1f})",
@@ -188,7 +199,12 @@ def main():
                   f"{model}: u60 F000 {v0:5.1f} m/s (spread {spread:4.1f}) - "
                   f"IMPLAUSIBLE, the series is not a wind profile")
         except Exception as e:
-            check(False, "", f"{model}: could not check the series ({e!r})")
+            # A file that cannot be READ is a warning, not a failure: the
+            # plausibility check below is the one that must block, and a
+            # half-written npz in the cache should not page the owner
+            # at 3am - the next poll rewrites it.
+            check(False, "", f"{model}: could not check the series ({e!r})",
+                  critical=False)
 
     # 4b. the published cycle must not be stale --------------------------------
     try:

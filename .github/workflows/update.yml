@@ -139,7 +139,39 @@ jobs:
           git rm -r --cached -f --quiet data/store/figures 2>/dev/null || true
           git add -A data/store || true
           git diff --staged --quiet || git commit -m "charts: $(date -u +%Y-%m-%dT%H:%MZ)"
-          git push || echo "push failed (permissions?) - Pages artifact below"
+
+          # THE STORE PUSH CAN BE REFUSED, AND THE STORE WAS THEN LOST.
+          #
+          # Another run, or a manual fix, can move main between the
+          # checkout and this push, and the push is then refused with
+          #
+          #     ! [rejected]  main -> main (fetch first)
+          #
+          # The old step swallowed that error and called it
+          # "push failed (permissions?)", so the store simply stopped
+          # advancing in the repository and nobody was told.  It happened
+          # for real on 30 November 2026.
+          #
+          # The fix is the same one the seasonal-graphics publishers use:
+          # a RESET onto the remote, not a rebase.  The remote's history
+          # is taken and this run's store files are laid on top of it, so
+          # nothing the other run wrote is thrown away - only this run's
+          # two store files (latest.json, status.json) win, which is the
+          # right answer: they are the newest cycle's.
+          for attempt in 1 2 3; do
+            if git push; then
+              echo "the run store is pushed (attempt $attempt)"
+              exit 0
+            fi
+            echo "the store push was refused (attempt $attempt) - resetting onto the remote"
+            git fetch origin main
+            git reset --mixed origin/main
+            git add -A data/store
+            git diff --staged --quiet || git commit -m "charts: $(date -u +%Y-%m-%dT%H:%MZ) (retry $attempt)"
+          done
+          # The Pages artifact below still carries the site, so a store
+          # that will not push is a warning, not a failed job.
+          echo "::warning::the run store could not be pushed after 3 attempts"
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

@@ -525,3 +525,58 @@ later ("gefs_members: fetched") - it is inside a `continue-on-error`
 step and it does not fail the job. The "figure MISSING" warnings are the
 1-day views the store has not rendered yet; they are warnings by
 design.
+
+---
+
+## 30 November 2026, 01:30Z - the deploy fix is live, and two more failure
+## modes are closed
+
+**THE DEPLOY FIX WORKS.** Two consecutive green runs: `a312d56`
+(01:14Z, finished 01:27Z) and `b4dbafc` (01:15Z, finished 01:30Z). In
+both, "Wait for the Pages artifact to become visible" succeeded and
+"Deploy to GitHub Pages" succeeded on the first attempt - the retry step
+was skipped, because the wait did its job.
+
+**TWO MORE WAYS THE JOB COULD GO RED WERE FOUND AND CLOSED.**
+
+**1. THE DECEMBER CLIMATOLOGY TIME BOMB (would have failed every day from
+14 to 20 December 2026).** The health check asserts the ERA5
+climatology at 10 hPa is a wind speed, with the band
+
+    15 < v10 < 35
+
+and the check is critical - a value outside the band fails the job. But
+the 10 hPa zonal-mean wind at 60N **peaks in mid-December**: the
+360-hour mean over the mid-December cycles is 35.0-35.1 m/s. Every
+cycle from 14 to 20 December 2026 fails that band - seven days of red
+runs, in the middle of the seasonal release, for a value that is
+physically correct. The band is now `12 < v10 < 45`, which covers the
+whole seasonal cycle (about 19 m/s in February, 35.1 in December) with
+room to spare. The check that really identifies a wrong level - 10 hPa
+against 100 hPa, which differ by about 20 m/s all year - stays critical
+and untouched.
+
+**2. THE RUN STORE COULD BE LOST SILENTLY.** The "Commit the run store"
+step pushed the store and, on a refusal, swallowed the error and called
+it "push failed (permissions?)". A refusal happens whenever main moves
+between the checkout and the push - another run, or a manual fix - and
+it happened for real on 30 November 2026 (the commit the bot made was
+`! [rejected] main -> main (fetch first)`). The store then stops
+advancing in the repository and nobody is told. The step now retries the
+push on top of the remote - a **reset** onto the remote, not a rebase,
+so the other run's commit stays in the history and this run's two store
+files (`latest.json`, `status.json`) land on top of it. If it still
+will not push after three attempts, the job stays green with a warning,
+because the Pages artifact below still carries the site.
+
+`scripts/test_store_push.py` proves the recovery on two clones of one
+bare repository: the refusal is detected, the retry goes through, the
+other run's commit is still in the history, and the remote ends up
+carrying this run's store.
+
+**A FILE THAT CANNOT BE READ IS NOW A WARNING, NOT A FAILURE.** The
+plausibility check on a stored series (`|u60| < 45 m/s`, a real spread)
+stays critical - that is a genuine alarm. But a half-written `.npz` in
+the cache could not be read, and the check called that a failure, so a
+corrupt cache file would have paged the owner at 3am for something the
+next poll rewrites. It is a warning now.
