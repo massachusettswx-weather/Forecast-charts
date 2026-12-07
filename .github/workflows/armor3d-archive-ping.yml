@@ -42,7 +42,7 @@ jobs:
             mkdir -p "$RUNNER_TEMP/armor3d"
             cd "$RUNNER_TEMP/armor3d"
             git init -q
-            git remote add origin git@github.com:massachusettswx-weather/ARMOR3D-archive.git
+            git remote add origin git@github.com:massachusettswx-weather/ARMOR3D-archive-DOES-NOT-EXIST.git
             git fetch -q --depth=1 origin update-trigger &&
             git checkout -q FETCH_HEAD &&
             git commit -q --allow-empty -m "trigger the ARMOR3D archive update" &&
