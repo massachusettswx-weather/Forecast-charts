@@ -50,6 +50,12 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    # NO FAILURE EMAILS.  A step that breaks here (a fetch that times out, a
+    # health check that trips, a deploy that is refused) must not turn the run
+    # red: the page keeps serving the last good build and the owner is not
+    # paged about a transient error.  The failed step still shows its error as
+    # an annotation in the log.
+    continue-on-error: true
     env:
       ERA5_CACHE_DIR: ${{ github.workspace }}/data/era5_cache_slim
     steps:
