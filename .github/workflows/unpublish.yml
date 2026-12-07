@@ -34,7 +34,7 @@ jobs:
     # page up and must not raise an alarm either.
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: The notice page
         run: |
