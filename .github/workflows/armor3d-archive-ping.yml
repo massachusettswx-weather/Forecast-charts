@@ -1,0 +1,40 @@
+name: armor3d archive ping
+
+# Backstop for the ARMOR3D-archive site.
+#
+# The daily update itself lives in ARMOR3D-archive (its own workflow, its own
+# repo).  GitHub only registers a new repository's cron after a delay, so
+# until that happens this ping pushes a trigger commit to ARMOR3D-archive's
+# update-trigger branch, which starts that workflow.  The ping only ever
+# pushes an empty commit; all the work happens in ARMOR3D-archive.
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger the ARMOR3D archive update
+        env:
+          DEPLOY_KEY: ${{ secrets.ARMOR3D_DEPLOY_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com>"
+          cd "$RUNNER_TEMP/armor3d"
+          git init -q
+          git remote add origin git@github.com:massachusettswx-weather/ARMOR3D-archive.git
+          git fetch -q --depth=1 origin update-trigger
+          git checkout -q FETCH_HEAD
+          git commit -q --allow-empty -m "trigger the ARMOR3D archive update"
+          git push --force origin HEAD:refs/heads/update-trigger
