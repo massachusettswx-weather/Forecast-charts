@@ -59,6 +59,39 @@ jobs:
     env:
       ERA5_CACHE_DIR: ${{ github.workspace }}/data/era5_cache_slim
     steps:
+      - name: Nudge the ARMOR3D archive update
+        env:
+          DEPLOY_KEY: ${{ secrets.ARMOR3D_DEPLOY_KEY }}
+        run: |
+          set -u
+          trigger() {
+            mkdir -p ~/.ssh
+            printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+            chmod 600 ~/.ssh/id_ed25519
+            ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null || true
+            git config --global user.name "github-actions[bot]"
+            git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com>"
+            rm -rf "$RUNNER_TEMP/armor3d"
+            mkdir -p "$RUNNER_TEMP/armor3d"
+            cd "$RUNNER_TEMP/armor3d"
+            git init -q
+            git remote add origin git@github.com:massachusettswx-weather/ARMOR3D-archive.git
+            git fetch -q --depth=1 origin update-trigger &&
+            git checkout -q FETCH_HEAD &&
+            git commit -q --allow-empty -m "trigger the ARMOR3D archive update" &&
+            git push --force origin HEAD:refs/heads/update-trigger
+          }
+          for i in 1 2 3; do
+            if trigger; then
+              echo "the ARMOR3D archive update was triggered on attempt $i"
+              exit 0
+            fi
+            echo "attempt $i did not get through; retrying"
+            sleep 15
+          done
+          echo "::warning::could not reach ARMOR3D-archive; the archive update has its own
+          schedule and the backstop ping, so it will be retried there"
+          exit 0
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
