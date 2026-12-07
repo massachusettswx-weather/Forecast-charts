@@ -7,6 +7,11 @@ name: armor3d archive ping
 # until that happens this ping pushes a trigger commit to ARMOR3D-archive's
 # update-trigger branch, which starts that workflow.  The ping only ever
 # pushes an empty commit; all the work happens in ARMOR3D-archive.
+#
+# This job must never fail: it is a nudge, not the work itself, and the
+# archive has its own schedule and its own retries.  A transient network or
+# SSH hiccup is retried and then reported as a warning, so the run stays
+# green and nobody gets paged for it.
 on:
   schedule:
     - cron: "41 */6 * * *"
@@ -19,23 +24,37 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    continue-on-error: true
     steps:
       - name: Trigger the ARMOR3D archive update
         env:
           DEPLOY_KEY: ${{ secrets.ARMOR3D_DEPLOY_KEY }}
         run: |
-          set -e
-          mkdir -p ~/.ssh
-          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com>"
-          mkdir -p "$RUNNER_TEMP/armor3d"
-          cd "$RUNNER_TEMP/armor3d"
-          git init -q
-          git remote add origin git@github.com:massachusettswx-weather/ARMOR3D-archive.git
-          git fetch -q --depth=1 origin update-trigger
-          git checkout -q FETCH_HEAD
-          git commit -q --allow-empty -m "trigger the ARMOR3D archive update"
-          git push --force origin HEAD:refs/heads/update-trigger
+          set -u
+          trigger() {
+            mkdir -p ~/.ssh
+            printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+            chmod 600 ~/.ssh/id_ed25519
+            ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null || true
+            git config --global user.name "github-actions[bot]"
+            git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com>"
+            rm -rf "$RUNNER_TEMP/armor3d"
+            mkdir -p "$RUNNER_TEMP/armor3d"
+            cd "$RUNNER_TEMP/armor3d"
+            git init -q
+            git remote add origin git@github.com:massachusettswx-weather/ARMOR3D-archive.git
+            git fetch -q --depth=1 origin update-trigger &&
+            git checkout -q FETCH_HEAD &&
+            git commit -q --allow-empty -m "trigger the ARMOR3D archive update" &&
+            git push --force origin HEAD:refs/heads/update-trigger
+          }
+          for i in 1 2 3; do
+            if trigger; then
+              echo "triggered on attempt $i"
+              exit 0
+            fi
+            echo "attempt $i did not get through; retrying"
+            sleep 15
+          done
+          echo "::warning::could not reach ARMOR3D-archive; the next ping will retry"
+          exit 0
