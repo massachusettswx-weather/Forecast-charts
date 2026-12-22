@@ -3,7 +3,7 @@
   "level": 10,
   "lat": "60",
   "cycle_label": "18z 21 Dec 2026",
-  "updated": "2026-12-22T00:28:29.213918+00:00",
+  "updated": "2026-12-22T04:20:04.194872+00:00",
   "figures": {
     "physics_2026122118_u1_60.png": "/fig/physics_2026122118_u1_60.png",
     "hybrid_2026122118_u1_60.png": "/fig/hybrid_2026122118_u1_60.png",
@@ -100,6 +100,7 @@
       "aifs-single",
       "gefs",
       "gefs_ctl",
+      "gefs_members",
       "gfs"
     ]
   },
